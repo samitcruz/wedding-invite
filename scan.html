@@ -98,6 +98,7 @@ p{margin:0}.mut{color:var(--mut);font-size:15px}
   </section>
 </main>
 
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
 <script src="guests.js"></script>
 <script src="guests-loader.js"></script>
 <script>
@@ -121,8 +122,11 @@ let pending=null;
 let scannedThisSession=new Set();
 let stream=null;
 let detector=null;
+let useJsQr=false;
 let raf=0;
 let lastScanAt=0;
+let detectCanvas=null;
+let detectCtx=null;
 
 function unlockUi(){
   $('pinGate').hidden=true;
@@ -242,37 +246,84 @@ $('manualForm').addEventListener('submit',e=>{
   showGuest(parseGuestKeyFromPayload($('manualKey').value));
 });
 
+function onDecoded(raw){
+  if(!raw)return;
+  const now=Date.now();
+  if(now-lastScanAt<=1800)return;
+  lastScanAt=now;
+  showGuest(parseGuestKeyFromPayload(raw));
+}
+
 async function tickDetect(){
-  if(!detector||!$('scanVideo').srcObject)return;
+  const video=$('scanVideo');
+  if(!video.srcObject||video.readyState<2){
+    raf=requestAnimationFrame(tickDetect);
+    return;
+  }
   try{
-    const codes=await detector.detect($('scanVideo'));
-    if(codes&&codes[0]&&codes[0].rawValue){
-      const now=Date.now();
-      if(now-lastScanAt>1800){
-        lastScanAt=now;
-        showGuest(parseGuestKeyFromPayload(codes[0].rawValue));
+    if(detector){
+      const codes=await detector.detect(video);
+      if(codes&&codes[0]&&codes[0].rawValue)onDecoded(codes[0].rawValue);
+    }else if(useJsQr&&window.jsQR){
+      const w=video.videoWidth,h=video.videoHeight;
+      if(w&&h){
+        if(!detectCanvas){
+          detectCanvas=document.createElement('canvas');
+          detectCtx=detectCanvas.getContext('2d',{willReadFrequently:true});
+        }
+        if(detectCanvas.width!==w||detectCanvas.height!==h){
+          detectCanvas.width=w;detectCanvas.height=h;
+        }
+        detectCtx.drawImage(video,0,0,w,h);
+        const img=detectCtx.getImageData(0,0,w,h);
+        const code=jsQR(img.data,img.width,img.height,{inversionAttempts:'dontInvert'});
+        if(code&&code.data)onDecoded(code.data);
       }
     }
   }catch{}
   raf=requestAnimationFrame(tickDetect);
 }
 
+async function openCameraStream(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    throw Object.assign(new Error('getUserMedia unavailable'),{name:'NotSupportedError'});
+  }
+  const attempts=[
+    {audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}},
+    {audio:false,video:{facingMode:'environment'}},
+    {audio:false,video:true},
+  ];
+  let lastErr=null;
+  for(const constraints of attempts){
+    try{return await navigator.mediaDevices.getUserMedia(constraints);}
+    catch(err){lastErr=err;}
+  }
+  throw lastErr||new Error('camera failed');
+}
+
 async function startCamera(){
   $('scanStatus').className='status';
   $('scanStatus').textContent='Starting camera…';
-  if(!('BarcodeDetector' in window)){
+  stopCamera(true);
+  detector=null;
+  useJsQr=false;
+  if('BarcodeDetector' in window){
+    try{detector=new BarcodeDetector({formats:['qr_code']});}
+    catch{detector=null;}
+  }
+  if(!detector&&window.jsQR)useJsQr=true;
+  if(!detector&&!useJsQr){
     $('scanStatus').className='status err';
-    $('scanStatus').textContent='This browser cannot read QR from camera. Type the guest key below.';
+    $('scanStatus').textContent='QR decoder unavailable. Type the guest key below.';
     return;
   }
   try{
-    detector=new BarcodeDetector({formats:['qr_code']});
-    stream=await navigator.mediaDevices.getUserMedia({
-      audio:false,
-      video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},
-    });
-    $('scanVideo').srcObject=stream;
-    await $('scanVideo').play();
+    stream=await openCameraStream();
+    const video=$('scanVideo');
+    video.srcObject=stream;
+    video.setAttribute('playsinline','');
+    video.muted=true;
+    await video.play();
     $('videoWrap').hidden=false;
     $('startCamBtn').hidden=true;
     $('stopCamBtn').hidden=false;
@@ -280,14 +331,18 @@ async function startCamera(){
     cancelAnimationFrame(raf);
     raf=requestAnimationFrame(tickDetect);
   }catch(err){
+    stopCamera(true);
     $('scanStatus').className='status err';
-    $('scanStatus').textContent=err&&err.name==='NotAllowedError'
+    const name=err&&err.name;
+    $('scanStatus').textContent=name==='NotAllowedError'
       ?'Camera permission blocked. Allow camera or type the guest key.'
-      :'Could not start camera. Type the guest key instead.';
+      :name==='NotFoundError'
+        ?'No camera found on this device. Type the guest key instead.'
+        :'Could not start camera. Type the guest key instead.';
   }
 }
 
-function stopCamera(){
+function stopCamera(silent){
   cancelAnimationFrame(raf);
   raf=0;
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
@@ -295,6 +350,12 @@ function stopCamera(){
   $('videoWrap').hidden=true;
   $('startCamBtn').hidden=false;
   $('stopCamBtn').hidden=true;
+  detector=null;
+  useJsQr=false;
+  if(!silent){
+    $('scanStatus').className='status';
+    $('scanStatus').textContent='Camera stopped. Type a key or start camera again.';
+  }
 }
 
 $('startCamBtn').onclick=()=>startCamera();
