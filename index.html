@@ -118,13 +118,21 @@ p{margin:0}.lead{font-size:15.5px;color:var(--soft);line-height:1.95}
 /* rsvp form */
 .rsvp-form{display:grid;gap:14px;margin-top:14px;text-align:start}
 .field{display:grid;gap:6px;font-size:14px;color:var(--mut)}.field[hidden]{display:none}
-.field input,.field textarea{width:100%;font:inherit;font-size:15px;color:var(--ink);padding:10px 12px;border-radius:8px;resize:vertical;
-  border:1px solid rgba(176,138,62,.55);background:light-dark(#fffdf6,rgba(253,249,240,.92))}
+.field input,.field textarea{width:100%;font:inherit;font-size:15px;color:#3b2c20;caret-color:#3b2c20;color-scheme:light;padding:10px 12px;border-radius:8px;resize:vertical;
+  border:1px solid rgba(176,138,62,.55);background:#fffdf6}
+.field input::placeholder,.field textarea::placeholder{color:#6b5644;opacity:.75}
 .field input:focus-visible,.field textarea:focus-visible{outline:2px solid var(--gold);outline-offset:1px;border-color:var(--gold)}
 .rsvp-form .btns button[aria-pressed=true]{outline:2px solid var(--wine);outline-offset:3px}
 .rsvp-form button:disabled{opacity:.6;cursor:progress}
 .rsvp-status{text-align:center;font-size:15px;min-height:1.75em;color:light-dark(var(--deep),#e7c98a)}
 .rsvp-status.ok{color:light-dark(#2f6b4f,#9fd3b6);font-weight:600}.rsvp-status.err{color:light-dark(var(--wine),#f0a3ad)}
+.admit[hidden]{display:none!important}
+.admit{margin-top:18px;padding:18px 14px;border-radius:12px;border:1px solid rgba(176,138,62,.55);background:light-dark(#fffaf0,rgba(253,249,240,.06));text-align:center}
+.admit h3{margin:0 0 4px;font:700 22px/1.2 "Cormorant Garamond",serif;color:light-dark(var(--wine),#ecd08e)}
+.admit .admit-guest{margin:10px 0 4px;font-size:17px;font-weight:600;color:var(--ink)}
+.admit .admit-hint{font-size:14px;color:var(--mut);margin:0 0 12px}
+.admit canvas,.admit img{display:block;width:min(220px,70vw);height:auto;margin:0 auto 10px;background:#fff;border-radius:8px;padding:10px}
+.admit code{display:block;font-size:12px;color:var(--mut);overflow-wrap:anywhere;margin-bottom:10px}
 .contact{margin-top:18px;padding-top:16px;border-top:1px dashed rgba(176,138,62,.45)}
 .contact p{margin-bottom:10px;font-size:14px}
 .count{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
@@ -303,6 +311,16 @@ p{margin:0}.lead{font-size:15.5px;color:var(--soft);line-height:1.95}
         </div>
         <p class="rsvp-status" id="rsvpStatus" role="status" aria-live="polite"></p>
       </form>
+      <div class="admit" id="admitCard" hidden>
+        <h3 data-en="Your admission card">የመግቢያ ካርድዎ</h3>
+        <p class="admit-guest" id="admitGuest"></p>
+        <p class="admit-hint" data-en="Save or screenshot this card. Show the QR at the door.">ይህን ካርድ ያስቀምጡ ወይም ስክሪንሹት ያንሱ። በመግቢያው ላይ QR ኮዱን ያሳዩ።</p>
+        <canvas id="admitQr" width="220" height="220" aria-label="Admission QR"></canvas>
+        <code id="admitCode"></code>
+        <div class="btns">
+          <button class="btn alt" type="button" id="admitSaveBtn" data-en="Download card image">ካርዱን አውርድ</button>
+        </div>
+      </div>
       <div class="contact">
         <p data-en="Questions? Reach us directly">ጥያቄ ካለዎት በቀጥታ ያግኙን</p>
         <div class="btns">
@@ -345,11 +363,12 @@ p{margin:0}.lead{font-size:15.5px;color:var(--soft);line-height:1.95}
 
 <script src="guests.js"></script>
 <script src="guests-loader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
 <script>
 {
 /* ======= EDIT HERE ======= */
 const CONFIG={
-  share:location.origin+location.pathname,
+  share:location.origin+location.pathname.replace(/index\.html$/i,'').replace(/\/?$/,'/'),
   phone:'251923981471',
   telegram:'mikiyas_13',
   photo:'assets/couple.jpg',
@@ -398,10 +417,42 @@ const RSVP_TEXT={
   error:{am:'መላክ አልተቻለም። ኢንተርኔትዎን አረጋግጠው እንደገና ይሞክሩ።',en:'Could not send. Please check your connection and try again.'},
 };
 const rsvpKey=()=>'rsvp:'+(guest()?guestKey():'guest');
-let rsvpState=null; // {status:'Yes'|'No'} | {status:'sending'} | {status:'error'}
+let rsvpState=null; // {status:'Yes'|'No', checkin?:string} | {status:'sending'} | {status:'error'}
 function guestLabel(){
   if(guest())return `${guest().en.replace(/^Dear\s*/,'')} [${guestKey()}]`;
   return $('rsvpName').value.trim();
+}
+function checkinKey(){
+  if(guest()&&guestKey())return guestKey();
+  if(rsvpState&&rsvpState.checkin)return rsvpState.checkin;
+  const rnd=Math.random().toString(36).slice(2,8);
+  return 'guest-'+rnd;
+}
+function admitUrl(key){
+  return new URL('scan?g='+encodeURIComponent(key),CONFIG.share).href;
+}
+function admitDisplayName(){
+  if(guest())return guest()[lang]||guest().en||guest().am;
+  const typed=$('rsvpName').value.trim();
+  return typed||(lang==='en'?'Guest':'እንግዳ');
+}
+async function renderAdmitCard(){
+  const card=$('admitCard');
+  if(!(rsvpState&&rsvpState.status==='Yes')){card.hidden=true;return;}
+  const key=rsvpState.checkin||checkinKey();
+  if(!rsvpState.checkin){
+    rsvpState={...rsvpState,checkin:key};
+    try{localStorage.setItem(rsvpKey(),JSON.stringify(rsvpState));}catch{}
+  }
+  card.hidden=false;
+  $('admitGuest').textContent=admitDisplayName();
+  const url=admitUrl(key);
+  $('admitCode').textContent=url;
+  try{
+    if(window.QRCode&&QRCode.toCanvas){
+      await QRCode.toCanvas($('admitQr'),url,{width:220,margin:1,color:{dark:'#3b2c20',light:'#ffffff'}});
+    }
+  }catch{}
 }
 function rsvp(){
   if(!rsvpState){try{rsvpState=JSON.parse(localStorage.getItem(rsvpKey()));}catch{rsvpState=null;}}
@@ -414,6 +465,7 @@ function rsvp(){
   $('waLink').href=CONFIG.phone?`https://wa.me/${CONFIG.phone}`:'#';$('waLink').hidden=!CONFIG.phone;
   $('rsvpTg').href=CONFIG.telegram?`https://t.me/${CONFIG.telegram}`:'#';$('rsvpTg').hidden=!CONFIG.telegram;
   $('phoneLine').textContent=CONFIG.phone?'+'+CONFIG.phone:'';
+  renderAdmitCard();
 }
 $('rsvpForm').addEventListener('submit',async e=>{
   e.preventDefault();
@@ -423,11 +475,21 @@ $('rsvpForm').addEventListener('submit',async e=>{
   rsvpState={status:'sending'};rsvp();
   try{
     await fetch(action,{method:'POST',mode:'no-cors',body});
-    rsvpState={status,at:new Date().toISOString()};
+    const next={status,at:new Date().toISOString()};
+    if(status==='Yes')next.checkin=guest()?guestKey():checkinKey();
+    rsvpState=next;
     try{localStorage.setItem(rsvpKey(),JSON.stringify(rsvpState));}catch{}
   }catch{rsvpState={status:'error'};}
   rsvp();
 });
+$('admitSaveBtn').onclick=()=>{
+  const canvas=$('admitQr');
+  if(!canvas)return;
+  const a=document.createElement('a');
+  a.href=canvas.toDataURL('image/png');
+  a.download='admission-card.png';
+  a.click();
+};
 $('lang').onclick=()=>{lang=lang==='en'?'am':'en';render();};
 /* guest links (host view at #guest-links) */
 function links(){

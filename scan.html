@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Door scan · Mikiyas &amp; Meseret</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Ethiopic:wght@400;600;700&family=Cormorant+Garamond:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#efe6d3,#1d1712);--panel:light-dark(rgba(253,249,240,.92),rgba(253,249,240,.05));
+  --ink:light-dark(#3b2c20,#efe3cc);--mut:light-dark(#6b5644,#cbb894);--gold:#b08a3e;--wine:light-dark(#7d1f2c,#ecd08e);
+  --ok:light-dark(#2f6b4f,#9fd3b6);--err:light-dark(#7d1f2c,#f0a3ad);
+  --gold-grad:linear-gradient(100deg,#8a6a2a,#d8b86a 35%,#f3e2ac 50%,#c9a250 65%,#8a6a2a)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Serif Ethiopic","Cormorant Garamond",serif}
+main{width:min(520px,100%);margin:0 auto;padding:28px 16px 48px;display:grid;gap:18px}
+h1{margin:0;font:700 clamp(28px,7vw,36px)/1.15 "Cormorant Garamond",serif;color:var(--wine)}
+h2{margin:0 0 6px;font-size:20px;color:var(--wine)}
+p{margin:0}.mut{color:var(--mut);font-size:15px}
+.panel{padding:20px 18px;border-radius:10px;background:var(--panel);border:1px solid rgba(176,138,62,.45)}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 18px;border-radius:999px;border:0;cursor:pointer;text-decoration:none;
+  font-family:inherit;font-weight:600;font-size:15px;color:#3b2c20;background:var(--gold-grad)}
+.btn.alt{background:transparent;color:var(--wine);border:1px solid var(--gold)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn[hidden],.panel[hidden],.gate[hidden]{display:none!important}
+.btn:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+.fields{display:grid;gap:12px;margin-top:12px}
+.field{display:grid;gap:6px;font-size:14px;color:var(--mut)}
+.field input{width:100%;font:inherit;font-size:15px;color:#3b2c20;caret-color:#3b2c20;color-scheme:light;padding:10px 12px;border-radius:8px;
+  border:1px solid rgba(176,138,62,.55);background:#fffdf6}
+.field input::placeholder{color:#6b5644;opacity:.75}
+.field input:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.status{margin-top:12px;font-size:15px;color:var(--mut)}.status.ok{color:var(--ok);font-weight:600}.status.err{color:var(--err);font-weight:600}
+.video-wrap{position:relative;margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid rgba(176,138,62,.45);background:#111;aspect-ratio:3/4;max-height:420px}
+.video-wrap video{width:100%;height:100%;object-fit:cover;display:block}
+.video-wrap .frame{pointer-events:none;position:absolute;inset:18% 14%;border:2px solid rgba(216,184,106,.9);border-radius:12px;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
+.guest-card{margin-top:12px;padding:14px;border-radius:8px;border:1px dashed rgba(176,138,62,.55);text-align:center}
+.guest-card b{display:block;font-size:20px;color:var(--wine);margin-bottom:4px}
+.guest-card code{font-size:13px;color:var(--mut)}
+.badge{display:inline-block;margin-top:8px;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--ok);color:var(--ok)}
+.badge.warn{border-color:var(--gold);color:var(--gold)}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Door scan</h1>
+    <p class="mut">Mikiyas &amp; Meseret · 9 January 2027</p>
+  </header>
+
+  <section class="panel gate" id="pinGate">
+    <h2>Staff unlock</h2>
+    <p class="mut">Enter the door PIN to start scanning arrival cards.</p>
+    <form class="fields" id="pinForm">
+      <label class="field">PIN
+        <input id="pinInput" type="password" inputmode="numeric" autocomplete="one-time-code" required>
+      </label>
+      <div class="btns">
+        <button class="btn" type="submit">Unlock scanner</button>
+      </div>
+      <p class="status" id="pinStatus" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <section class="panel" id="scanPanel" hidden>
+    <h2>Scan guest card</h2>
+    <p class="mut">Point the camera at the QR on the guest’s phone, or type their link key.</p>
+    <div class="video-wrap" id="videoWrap" hidden>
+      <video id="scanVideo" playsinline muted></video>
+      <div class="frame" aria-hidden="true"></div>
+    </div>
+    <div class="btns">
+      <button class="btn" type="button" id="startCamBtn">Start camera</button>
+      <button class="btn alt" type="button" id="stopCamBtn" hidden>Stop camera</button>
+    </div>
+    <form class="fields" id="manualForm">
+      <label class="field">Or type guest key
+        <input id="manualKey" name="key" placeholder="yared-tarekegn" autocomplete="off">
+      </label>
+      <div class="btns">
+        <button class="btn alt" type="submit">Look up</button>
+      </div>
+    </form>
+    <p class="status" id="scanStatus" role="status" aria-live="polite"></p>
+    <div class="guest-card" id="guestCard" hidden>
+      <b id="guestName">—</b>
+      <code id="guestKeyLabel"></code>
+      <div id="guestWarn"></div>
+      <div class="btns">
+        <button class="btn" type="button" id="markBtn">Mark arrived</button>
+        <button class="btn alt" type="button" id="clearBtn">Scan next</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="guests.js"></script>
+<script src="guests-loader.js"></script>
+<script>
+{
+const CONFIG={
+  pin:'20270109',
+  pinStorageKey:'wedding-scan-unlock',
+  guestsCsvUrl:'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ4-z1w9PdxF3x7SI5j6GCv3DmpdkiZTClZnZbmGg2izmvajyp3W_yur1lp9-0lOimoRsSR3N-IktsQ/pub?gid=2046021268&single=true&output=csv',
+  arrivalsForm:{
+    action:'https://docs.google.com/forms/d/e/1FAIpQLSfnVf6G35iVmWu9uiXt5sHiBTM0bgf6SM6LNj1Dn-kXtgx0Og/formResponse',
+    entries:{key:'entry.1279262275',name:'entry.785645392',note:'entry.417800897'},
+  },
+  arrivalsSheetUrl:'https://docs.google.com/spreadsheets/d/1zNWMPmom6tITq0DDPYKe8oz4n1prB_lpSMtWvioOJOg/edit',
+};
+const WG=window.WeddingGuests;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let GUESTS={};
+let pending=null;
+let scannedThisSession=new Set();
+let stream=null;
+let detector=null;
+let raf=0;
+let lastScanAt=0;
+
+function unlockUi(){
+  $('pinGate').hidden=true;
+  $('scanPanel').hidden=false;
+}
+
+function isUnlocked(){
+  try{return sessionStorage.getItem(CONFIG.pinStorageKey)==='1';}catch{return false;}
+}
+
+$('pinForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  if($('pinInput').value.trim()!==CONFIG.pin){
+    $('pinStatus').className='status err';
+    $('pinStatus').textContent='Wrong PIN.';
+    return;
+  }
+  try{sessionStorage.setItem(CONFIG.pinStorageKey,'1');}catch{}
+  $('pinStatus').textContent='';
+  unlockUi();
+});
+
+if(isUnlocked())unlockUi();
+
+async function loadGuests(){
+  const loaded=await WG.loadGuests({csvUrl:CONFIG.guestsCsvUrl,fallback:window.WEDDING_GUESTS||{}});
+  GUESTS=loaded.guests||{};
+}
+
+function parseGuestKeyFromPayload(raw){
+  const text=String(raw||'').trim();
+  if(!text)return '';
+  try{
+    const u=new URL(text,location.origin);
+    const g=u.searchParams.get('g')||u.searchParams.get('key')||'';
+    if(g)return g.trim().toLowerCase();
+    if(u.hash&&u.hash.startsWith('#')&&!u.hash.includes('=')){
+      const h=u.hash.slice(1).trim().toLowerCase();
+      if(WG.isValidKey(h)||h.startsWith('guest-'))return h;
+    }
+  }catch{}
+  const m=text.match(/[?&#]g=([a-z0-9-]+)/i)||text.match(/\/scan\?g=([a-z0-9-]+)/i);
+  if(m)return m[1].toLowerCase();
+  const key=text.replace(/^#/,'').trim().toLowerCase();
+  if(WG.isValidKey(key)||key.startsWith('guest-'))return key;
+  return '';
+}
+
+function displayNameFor(key){
+  const g=GUESTS[key];
+  if(g)return (g.en||'').replace(/^Dear\s*/,'')||g.am||key;
+  if(key.startsWith('guest-'))return 'Walk-in guest ('+key+')';
+  return key;
+}
+
+function showGuest(key){
+  if(!key){
+    $('scanStatus').className='status err';
+    $('scanStatus').textContent='Could not read a guest key from that QR.';
+    return;
+  }
+  pending={key,name:displayNameFor(key)};
+  $('guestCard').hidden=false;
+  $('guestName').textContent=pending.name;
+  $('guestKeyLabel').textContent=key;
+  $('guestWarn').innerHTML=scannedThisSession.has(key)
+    ?'<span class="badge warn">Already scanned this session</span>'
+    :'';
+  $('scanStatus').className='status ok';
+  $('scanStatus').textContent='Guest found. Confirm to mark arrived.';
+  $('markBtn').disabled=false;
+  $('markBtn').textContent='Mark arrived';
+}
+
+async function markArrived(){
+  if(!pending)return;
+  const {action,entries}=CONFIG.arrivalsForm;
+  if(!action||!entries.key||!entries.name){
+    $('scanStatus').className='status err';
+    $('scanStatus').textContent='Arrivals form is not configured yet.';
+    return;
+  }
+  $('markBtn').disabled=true;
+  $('markBtn').textContent='Saving…';
+  const body=new URLSearchParams({
+    [entries.key]:pending.key,
+    [entries.name]:pending.name,
+    [entries.note]:scannedThisSession.has(pending.key)?'duplicate-session':'',
+  });
+  try{
+    await fetch(action,{method:'POST',mode:'no-cors',body});
+    scannedThisSession.add(pending.key);
+    $('scanStatus').className='status ok';
+    $('scanStatus').textContent=`Arrived: ${pending.name} · ${new Date().toLocaleTimeString()}`;
+    $('guestWarn').innerHTML='<span class="badge">Saved to Arrivals</span>';
+    $('markBtn').textContent='Saved ✓';
+  }catch{
+    $('scanStatus').className='status err';
+    $('scanStatus').textContent='Could not save. Check connection and try again.';
+    $('markBtn').disabled=false;
+    $('markBtn').textContent='Mark arrived';
+  }
+}
+
+function clearPending(){
+  pending=null;
+  $('guestCard').hidden=true;
+  $('manualKey').value='';
+  $('scanStatus').className='status';
+  $('scanStatus').textContent='Ready for the next guest.';
+}
+
+$('markBtn').onclick=()=>markArrived();
+$('clearBtn').onclick=()=>clearPending();
+$('manualForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  showGuest(parseGuestKeyFromPayload($('manualKey').value));
+});
+
+async function tickDetect(){
+  if(!detector||!$('scanVideo').srcObject)return;
+  try{
+    const codes=await detector.detect($('scanVideo'));
+    if(codes&&codes[0]&&codes[0].rawValue){
+      const now=Date.now();
+      if(now-lastScanAt>1800){
+        lastScanAt=now;
+        showGuest(parseGuestKeyFromPayload(codes[0].rawValue));
+      }
+    }
+  }catch{}
+  raf=requestAnimationFrame(tickDetect);
+}
+
+async function startCamera(){
+  $('scanStatus').className='status';
+  $('scanStatus').textContent='Starting camera…';
+  if(!('BarcodeDetector' in window)){
+    $('scanStatus').className='status err';
+    $('scanStatus').textContent='This browser cannot read QR from camera. Type the guest key below.';
+    return;
+  }
+  try{
+    detector=new BarcodeDetector({formats:['qr_code']});
+    stream=await navigator.mediaDevices.getUserMedia({
+      audio:false,
+      video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},
+    });
+    $('scanVideo').srcObject=stream;
+    await $('scanVideo').play();
+    $('videoWrap').hidden=false;
+    $('startCamBtn').hidden=true;
+    $('stopCamBtn').hidden=false;
+    $('scanStatus').textContent='Camera ready. Hold the QR inside the frame.';
+    cancelAnimationFrame(raf);
+    raf=requestAnimationFrame(tickDetect);
+  }catch(err){
+    $('scanStatus').className='status err';
+    $('scanStatus').textContent=err&&err.name==='NotAllowedError'
+      ?'Camera permission blocked. Allow camera or type the guest key.'
+      :'Could not start camera. Type the guest key instead.';
+  }
+}
+
+function stopCamera(){
+  cancelAnimationFrame(raf);
+  raf=0;
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+  $('scanVideo').srcObject=null;
+  $('videoWrap').hidden=true;
+  $('startCamBtn').hidden=false;
+  $('stopCamBtn').hidden=true;
+}
+
+$('startCamBtn').onclick=()=>startCamera();
+$('stopCamBtn').onclick=()=>stopCamera();
+addEventListener('pagehide',stopCamera);
+
+(async()=>{
+  await loadGuests();
+  const fromUrl=new URLSearchParams(location.search).get('g')||'';
+  if(fromUrl&&isUnlocked())showGuest(parseGuestKeyFromPayload(fromUrl));
+  else if(fromUrl){
+    $('pinStatus').className='status';
+    $('pinStatus').textContent='Unlock to check in: '+fromUrl;
+  }
+})();
+}
+</script>
+</body>
+</html>

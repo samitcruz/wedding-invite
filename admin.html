@@ -26,7 +26,8 @@ p{margin:0}.mut{color:var(--mut);font-size:15px}
   font-family:inherit;font-weight:600;font-size:15px;color:#3b2c20;background:var(--gold-grad)}
 .btn.alt{background:transparent;color:var(--wine);border:1px solid var(--gold)}
 .btn:disabled{opacity:.55;cursor:not-allowed}
-.btn[hidden],.flash[hidden]{display:none!important}
+.btn[hidden],.flash[hidden],#adminApp[hidden],#pinGate[hidden]{display:none!important}
+.badge.arrived{border-color:var(--ok);color:var(--ok);margin-inline-start:6px}
 .btn:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 ol{margin:10px 0 0;padding-inline-start:22px;display:grid;gap:6px;font-size:15px}
@@ -38,8 +39,9 @@ td.actions{text-align:end;white-space:nowrap}
 .empty{color:var(--mut);font-style:italic}
 .fields{display:grid;gap:12px;margin-top:14px}
 .field{display:grid;gap:6px;font-size:14px;color:var(--mut)}
-.field input{width:100%;font:inherit;font-size:15px;color:var(--ink);padding:10px 12px;border-radius:8px;
-  border:1px solid rgba(176,138,62,.55);background:light-dark(#fffdf6,rgba(253,249,240,.92))}
+.field input{width:100%;font:inherit;font-size:15px;color:#3b2c20;caret-color:#3b2c20;color-scheme:light;padding:10px 12px;border-radius:8px;
+  border:1px solid rgba(176,138,62,.55);background:#fffdf6}
+.field input::placeholder{color:#6b5644;opacity:.75}
 .field input:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 .status{margin-top:12px;font-size:15px;color:var(--mut)}.status.ok{color:var(--ok);font-weight:600}.status.err{color:var(--err);font-weight:600}
 .preview-wrap{overflow:auto;margin-top:12px}
@@ -63,13 +65,28 @@ td.actions{text-align:end;white-space:nowrap}
     <p class="mut">Mikiyas &amp; Meseret · 9 January 2027</p>
   </header>
 
+  <section class="panel" id="pinGate">
+    <h2>Staff unlock</h2>
+    <p class="mut">Enter the admin PIN to manage guests and arrivals.</p>
+    <form class="fields" id="pinForm">
+      <label class="field">PIN
+        <input id="pinInput" type="password" inputmode="numeric" autocomplete="one-time-code" required>
+      </label>
+      <div class="btns"><button class="btn" type="submit">Unlock</button></div>
+      <p class="status" id="pinStatus" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <div id="adminApp" hidden>
   <section class="panel" aria-labelledby="responsesTitle">
     <h2 id="responsesTitle">Responses</h2>
     <p class="mut">Every Yes / No from the invite is saved as a row in the Google Sheet, with a timestamp, the guest, and any comment.</p>
     <div class="btns">
       <a class="btn" id="sheetLink" target="_blank" rel="noopener" href="#">Open response sheet</a>
       <a class="btn alt" id="guestsSheetLink" target="_blank" rel="noopener" href="#">Open Guests tab</a>
+      <a class="btn alt" id="arrivalsSheetLink" target="_blank" rel="noopener" href="#">Open Arrivals sheet</a>
       <a class="btn alt" id="formLink" target="_blank" rel="noopener" href="#">Open Google Form</a>
+      <a class="btn alt" id="scanLink" href="./scan">Open door scanner</a>
     </div>
     <ol>
       <li>Personal links fill the <b>Guest</b> column as <code>Name [link-key]</code>.</li>
@@ -137,6 +154,7 @@ td.actions{text-align:end;white-space:nowrap}
       </table>
     </div>
   </section>
+  </div>
 </main>
 
 <script src="guests.js"></script>
@@ -145,9 +163,14 @@ td.actions{text-align:end;white-space:nowrap}
 <script>
 {
 /* Paste the published Guests CSV URL here (same value as CONFIG.guestsCsvUrl in index.html). */
+const STAFF_PIN='20270109';
+const PIN_STORAGE_KEY='wedding-admin-unlock';
 const GUESTS_CSV_URL='https://docs.google.com/spreadsheets/d/e/2PACX-1vQ4-z1w9PdxF3x7SI5j6GCv3DmpdkiZTClZnZbmGg2izmvajyp3W_yur1lp9-0lOimoRsSR3N-IktsQ/pub?gid=2046021268&single=true&output=csv';
+/* Optional: publish the Arrivals sheet as CSV and paste here for live badges. */
+const ARRIVALS_CSV_URL='';
 const SHEET_URL='https://docs.google.com/spreadsheets/d/1pwcrID5qWw7ddbv5e1mVM2z9_AreA6qhi2cu0u0exXE/edit';
 const GUESTS_TAB_URL=SHEET_URL+'#gid=2046021268';
+const ARRIVALS_SHEET_URL='https://docs.google.com/spreadsheets/d/1zNWMPmom6tITq0DDPYKe8oz4n1prB_lpSMtWvioOJOg/edit';
 const FORM_URL='https://forms.gle/BKginCs3QNCDagKE8';
 const INVITE_URL=new URL('./',location.href).href;
 const WG=window.WeddingGuests;
@@ -155,11 +178,34 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 let GUESTS={};
+let ARRIVED={}; // key -> latest timestamp string
 let bulkValidRows=[];
+
+function unlockAdmin(){
+  $('pinGate').hidden=true;
+  $('adminApp').hidden=false;
+  refreshGuests();
+}
+function isUnlocked(){
+  try{return sessionStorage.getItem(PIN_STORAGE_KEY)==='1';}catch{return false;}
+}
+$('pinForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  if($('pinInput').value.trim()!==STAFF_PIN){
+    $('pinStatus').className='status err';
+    $('pinStatus').textContent='Wrong PIN.';
+    return;
+  }
+  try{sessionStorage.setItem(PIN_STORAGE_KEY,'1');}catch{}
+  $('pinStatus').textContent='';
+  unlockAdmin();
+});
 
 $('sheetLink').href=SHEET_URL;
 $('guestsSheetLink').href=GUESTS_TAB_URL;
+$('arrivalsSheetLink').href=ARRIVALS_SHEET_URL;
 $('formLink').href=FORM_URL;
+$('scanLink').href=new URL('./scan',location.href).href;
 
 function linkFor(key){
   const base=INVITE_URL.replace(/index\.html$/i,'').replace(/\/?$/,'/');
@@ -169,12 +215,39 @@ function linkFor(key){
 function renderGuestTable(){
   const rows=Object.entries(GUESTS);
   $('guestRows').innerHTML=rows.length
-    ?rows.map(([key,g])=>`<tr>
-        <td><b>${esc((g.en||'').replace(/^Dear\s*/,''))}</b><br><span class="mut">${esc(g.am||'')}</span></td>
+    ?rows.map(([key,g])=>{
+        const arrived=ARRIVED[key];
+        const badge=arrived?`<span class="badge arrived">Arrived ${esc(arrived)}</span>`:'';
+        return `<tr>
+        <td><b>${esc((g.en||'').replace(/^Dear\s*/,''))}</b>${badge}<br><span class="mut">${esc(g.am||'')}</span></td>
         <td><code>${esc(linkFor(key))}</code></td>
         <td class="actions"><button class="btn alt" type="button" data-copy-link="${esc(key)}">Copy link</button></td>
-      </tr>`).join('')
+      </tr>`;
+      }).join('')
     :'<tr><td colspan="3" class="empty">No guests yet. Add some below or import a CSV into the Guests tab.</td></tr>';
+}
+
+async function loadArrivals(){
+  ARRIVED={};
+  const url=String(ARRIVALS_CSV_URL||'').trim();
+  if(!url)return;
+  try{
+    const sep=url.includes('?')?'&':'?';
+    const res=await fetch(`${url}${sep}t=${Date.now()}`,{cache:'no-store'});
+    if(!res.ok)return;
+    const rows=WG.parseCsvRows(await res.text());
+    if(rows.length<2)return;
+    const header=rows[0].map(h=>String(h||'').trim().toLowerCase());
+    const keyIdx=header.findIndex(h=>h==='guest key'||h==='key'||h.includes('key'));
+    const timeIdx=header.findIndex(h=>h.includes('timestamp')||h==='time');
+    if(keyIdx===-1)return;
+    for(let i=1;i<rows.length;i+=1){
+      const key=String(rows[i][keyIdx]||'').trim().toLowerCase();
+      if(!key)continue;
+      const at=timeIdx===-1?'':String(rows[i][timeIdx]||'').trim();
+      ARRIVED[key]=at||'yes';
+    }
+  }catch{}
 }
 
 async function refreshGuests(){
@@ -182,9 +255,13 @@ async function refreshGuests(){
   $('refreshGuests').disabled=true;
   const loaded=await WG.loadGuests({csvUrl:GUESTS_CSV_URL,fallback:window.WEDDING_GUESTS||{}});
   GUESTS=loaded.guests;
+  await loadArrivals();
   renderGuestTable();
   if(loaded.source==='csv'){
-    $('sourceNote').textContent='Loaded from the published Guests Sheet CSV.';
+    const n=Object.keys(ARRIVED).length;
+    $('sourceNote').textContent=n
+      ?`Loaded from Guests CSV · ${n} arrival(s) recorded.`
+      :'Loaded from the published Guests Sheet CSV.';
     $('sourceNote').className='mut';
   }else if(GUESTS_CSV_URL){
     $('sourceNote').textContent=`Could not load Sheet CSV (${loaded.error||'unknown error'}). Showing fallback from guests.js.`;
@@ -365,7 +442,7 @@ $('downloadBulkBtn').onclick=()=>{
   $('bulkStatus').textContent='Downloaded. Open the Guests tab → File → Import → Upload → Append to current sheet.';
 };
 
-refreshGuests();
+if(isUnlocked())unlockAdmin();
 }
 </script>
 </body>
