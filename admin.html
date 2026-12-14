@@ -108,7 +108,7 @@ td.actions{text-align:end;white-space:nowrap}
 
   <section class="panel" aria-labelledby="addTitle">
     <h2 id="addTitle">Add one guest</h2>
-    <p class="mut">Fill the names, copy the row into the Guests tab (or download a 1-row CSV), then send their personal link.</p>
+    <p class="mut">Type the name(s). We save them to the Guests sheet and give you the invite link.</p>
     <form class="fields" id="addForm">
       <label class="field">English name (required)
         <input id="addEn" name="name_en" required autocomplete="name" placeholder="Dear Mr Abebe Kebede">
@@ -116,36 +116,42 @@ td.actions{text-align:end;white-space:nowrap}
       <label class="field">Amharic name (optional)
         <input id="addAm" name="name_am" placeholder="ለክቡር አቶ አበበ ከበደ">
       </label>
-      <label class="field">Link key (letters, numbers, hyphens)
+      <label class="field">Link key <span class="mut">(auto)</span>
         <input id="addKey" name="key" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="abebe-kebede">
       </label>
       <div class="btns">
-        <button class="btn" type="submit" id="copyRowBtn">Copy row for Sheets</button>
-        <button class="btn alt" type="button" id="downloadRowBtn">Download 1-row CSV</button>
+        <button class="btn" type="submit" id="addGuestBtn">Add guest</button>
         <button class="btn alt" type="button" id="copyNewLinkBtn" hidden>Copy invite link</button>
+        <button class="btn alt" type="button" id="copyInviteTextBtn" hidden>Copy invite text</button>
       </div>
       <p class="status" id="addStatus" role="status" aria-live="polite"></p>
       <div class="flash" id="addFlash" hidden>
-        <p><b>Next:</b> paste into the Guests tab as a new row, then send this link:</p>
+        <p><b>Invite link</b></p>
         <p><code id="addLinkPreview"></code></p>
       </div>
     </form>
   </section>
 
   <section class="panel" aria-labelledby="bulkTitle">
-    <h2 id="bulkTitle">Bulk import from Excel</h2>
+    <h2 id="bulkTitle">Bulk add from Excel</h2>
+    <p class="mut">Upload a list of names. We save each guest and return invite links you can copy or download.</p>
     <ol>
-      <li>Download the sample file (opens in Excel).</li>
-      <li>Add your guests — columns must stay <code>key,name_en,name_am</code>.</li>
-      <li>Upload the file here and check the preview.</li>
-      <li>Download the cleaned CSV, open the <b>Guests</b> tab, then <b>File → Import → Upload → Append to current sheet</b>.</li>
+      <li>Download the sample (or use your own file with <code>name_en</code>, optional <code>name_am</code>, optional <code>key</code>).</li>
+      <li>Upload it here and check the preview.</li>
+      <li>Tap <b>Save guests &amp; get links</b>.</li>
     </ol>
     <div class="btns">
       <a class="btn" href="templates/guests-sample.csv" download>Download sample CSV</a>
       <label class="btn alt" for="bulkFile">Upload CSV / Excel<input class="visually-hidden" id="bulkFile" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
-      <button class="btn alt" type="button" id="downloadBulkBtn" disabled>Download cleaned CSV</button>
+      <button class="btn" type="button" id="saveBulkBtn" disabled>Save guests &amp; get links</button>
+      <button class="btn alt" type="button" id="copyBulkTextsBtn" hidden>Copy all invite texts</button>
+      <button class="btn alt" type="button" id="downloadLinksBtn" hidden>Download invite links</button>
     </div>
     <p class="status" id="bulkStatus" role="status" aria-live="polite"></p>
+    <div class="flash" id="bulkFlash" hidden>
+      <p><b>Invite texts</b> (one guest per block)</p>
+      <textarea id="bulkInviteTexts" rows="8" readonly style="width:100%;margin-top:8px;font:13px/1.45 ui-monospace,monospace;color:#3b2c20;background:#fffdf6;border:1px solid rgba(176,138,62,.45);border-radius:8px;padding:10px;color-scheme:light"></textarea>
+    </div>
     <div class="preview-wrap">
       <table class="preview-table">
         <thead><tr><th>Status</th><th>key</th><th>name_en</th><th>name_am</th><th>Notes</th></tr></thead>
@@ -169,6 +175,8 @@ const ARRIVALS_CSV_URL='';
 const SHEET_URL='https://docs.google.com/spreadsheets/d/1pwcrID5qWw7ddbv5e1mVM2z9_AreA6qhi2cu0u0exXE/edit';
 const GUESTS_TAB_URL=SHEET_URL+'#gid=2046021268';
 const ARRIVALS_SHEET_URL='https://docs.google.com/spreadsheets/d/1zNWMPmom6tITq0DDPYKe8oz4n1prB_lpSMtWvioOJOg/edit';
+/* Apps Script web app that appends to the Guests tab (see scripts/guest-add.gs). */
+const GUEST_ADD_URL='';
 const INVITE_URL=new URL('./',location.href).href;
 const WG=window.WeddingGuests;
 const $=id=>document.getElementById(id);
@@ -275,12 +283,32 @@ $('guestRows').addEventListener('click',async e=>{
   setTimeout(()=>{b.textContent='Copy link';},2000);
 });
 
-/* ---- add one ---- */
+/* ---- add / bulk helpers ---- */
 let keyTouched=false;
+let lastAdded=null; // {key,en,am}
+let lastBulkInvites=[]; // [{key,en,am,link,text}]
+
 $('addKey').addEventListener('input',()=>{keyTouched=true;});
 $('addEn').addEventListener('input',()=>{
   if(!keyTouched)$('addKey').value=WG.slugify($('addEn').value);
 });
+
+function inviteText(key,en){
+  const name=(en||'').replace(/^Dear\s*/,'')||key;
+  return `You're invited — ${name}\n${linkFor(key)}`;
+}
+
+async function saveGuestToSheet({key,en,am}){
+  if(!GUEST_ADD_URL)return {ok:true,via:'local'};
+  const body=new URLSearchParams({key,name_en:en,name_am:am||en});
+  await fetch(GUEST_ADD_URL,{method:'POST',mode:'no-cors',body});
+  return {ok:true,via:'sheet'};
+}
+
+function rememberGuest(key,en,am){
+  GUESTS={...GUESTS,[key]:WG.normalizeGuest(en,am)};
+  renderGuestTable();
+}
 
 function currentAddGuest(){
   const en=$('addEn').value.trim();
@@ -293,17 +321,21 @@ function validateAdd(){
   const {key,en}=currentAddGuest();
   if(!en)return 'English name is required.';
   if(!WG.isValidKey(key))return 'Key must be lowercase letters, numbers, and hyphens only (example: abebe-kebede).';
-  if(GUESTS[key])return `Key "${key}" already exists. Choose another or edit that row in the Sheet.`;
+  if(GUESTS[key])return `Key "${key}" already exists. Choose another.`;
   return '';
 }
 
-function showAddSuccess(key){
+function showAddSuccess(key,en,am,via){
+  lastAdded={key,en,am};
   const link=linkFor(key);
   $('addFlash').hidden=false;
   $('addLinkPreview').textContent=link;
   $('copyNewLinkBtn').hidden=false;
+  $('copyInviteTextBtn').hidden=false;
   $('addStatus').className='status ok';
-  $('addStatus').textContent='Row ready. Paste it into the Guests tab, then send the link.';
+  $('addStatus').textContent=via==='sheet'
+    ?'Saved to Guests sheet. Invite link copied — send it.'
+    :'Invite link copied. Also downloaded a 1-row CSV — Guests tab → File → Import → Append.';
 }
 
 $('addForm').addEventListener('submit',async e=>{
@@ -311,31 +343,37 @@ $('addForm').addEventListener('submit',async e=>{
   const err=validateAdd();
   if(err){$('addStatus').className='status err';$('addStatus').textContent=err;$('addFlash').hidden=true;return;}
   const {key,guest}=currentAddGuest();
-  const line=`${key}\t${guest.en}\t${guest.am}`;
+  $('addGuestBtn').disabled=true;
+  $('addStatus').className='status';
+  $('addStatus').textContent='Saving…';
   try{
-    await navigator.clipboard.writeText(line);
-    $('addStatus').className='status ok';
-    $('addStatus').textContent='Row copied. In the Guests tab, click the first empty row and paste.';
+    const saved=await saveGuestToSheet({key,en:guest.en,am:guest.am});
+    if(saved.via!=='sheet'){
+      WG.downloadText(`${key}.csv`,WG.toCsv([['key','name_en','name_am'],[key,guest.en,guest.am]]));
+    }
+    rememberGuest(key,guest.en,guest.am);
+    showAddSuccess(key,guest.en,guest.am,saved.via);
+    try{await navigator.clipboard.writeText(linkFor(key));}catch{}
   }catch{
     $('addStatus').className='status err';
-    $('addStatus').textContent='Clipboard blocked — use Download 1-row CSV instead.';
+    $('addStatus').textContent='Could not save. Check your connection and try again.';
   }
-  showAddSuccess(key);
+  $('addGuestBtn').disabled=false;
 });
 
-$('downloadRowBtn').onclick=()=>{
-  const err=validateAdd();
-  if(err){$('addStatus').className='status err';$('addStatus').textContent=err;return;}
-  const {key,guest}=currentAddGuest();
-  WG.downloadText(`${key}.csv`,WG.toCsv([['key','name_en','name_am'],[key,guest.en,guest.am]]));
-  showAddSuccess(key);
-};
-
 $('copyNewLinkBtn').onclick=async()=>{
-  const key=$('addKey').value.trim().toLowerCase();
+  const key=(lastAdded&&lastAdded.key)||$('addKey').value.trim().toLowerCase();
   try{await navigator.clipboard.writeText(linkFor(key));$('copyNewLinkBtn').textContent='Copied ✓';}
   catch{$('copyNewLinkBtn').textContent='Copy failed';}
   setTimeout(()=>{$('copyNewLinkBtn').textContent='Copy invite link';},2000);
+};
+
+$('copyInviteTextBtn').onclick=async()=>{
+  const key=(lastAdded&&lastAdded.key)||$('addKey').value.trim().toLowerCase();
+  const en=(lastAdded&&lastAdded.en)||$('addEn').value.trim();
+  try{await navigator.clipboard.writeText(inviteText(key,en));$('copyInviteTextBtn').textContent='Copied ✓';}
+  catch{$('copyInviteTextBtn').textContent='Copy failed';}
+  setTimeout(()=>{$('copyInviteTextBtn').textContent='Copy invite text';},2000);
 };
 
 /* ---- bulk ---- */
@@ -343,8 +381,9 @@ function validateBulkRows(rawRows, existing){
   const seen=new Set(Object.keys(existing));
   const out=[];
   rawRows.forEach((row,idx)=>{
-    const key=String(row.key||'').trim().toLowerCase();
     const en=String(row.name_en||row.en||'').trim();
+    let key=String(row.key||'').trim().toLowerCase();
+    if(!key&&en)key=WG.slugify(en);
     const am=String(row.name_am||row.am||'').trim();
     const notes=[];
     let ok=true;
@@ -358,8 +397,11 @@ function validateBulkRows(rawRows, existing){
 }
 
 function renderBulkPreview(rows){
-  bulkValidRows=rows.filter(r=>r.ok).map(r=>[r.key,r.en,r.am]);
-  $('downloadBulkBtn').disabled=!bulkValidRows.length;
+  bulkValidRows=rows.filter(r=>r.ok).map(r=>({key:r.key,en:r.en,am:r.am}));
+  $('saveBulkBtn').disabled=!bulkValidRows.length;
+  $('copyBulkTextsBtn').hidden=true;
+  $('downloadLinksBtn').hidden=true;
+  $('bulkFlash').hidden=true;
   if(!rows.length){
     $('bulkPreview').innerHTML='<tr><td colspan="5" class="empty">Upload a file to preview rows.</td></tr>';
     return;
@@ -375,8 +417,8 @@ function renderBulkPreview(rows){
   const bad=rows.length-good;
   $('bulkStatus').className=bad?'status err':'status ok';
   $('bulkStatus').textContent=bad
-    ?`${good} ready, ${bad} need fixing. Download includes only ready rows.`
-    :`${good} rows ready to import.`;
+    ?`${good} ready, ${bad} need fixing.`
+    :`${good} guests ready. Tap Save guests & get links.`;
 }
 
 function rowsFromSheetMatrix(matrix){
@@ -385,12 +427,16 @@ function rowsFromSheetMatrix(matrix){
   const keyIdx=header.indexOf('key');
   const enIdx=header.indexOf('name_en')!==-1?header.indexOf('name_en'):header.indexOf('en');
   const amIdx=header.indexOf('name_am')!==-1?header.indexOf('name_am'):header.indexOf('am');
-  if(keyIdx===-1||enIdx===-1)throw new Error('File needs columns key, name_en, name_am');
+  if(enIdx===-1)throw new Error('File needs a name_en (or en) column');
   const rows=[];
   for(let i=1;i<matrix.length;i+=1){
     const cols=matrix[i]||[];
     if(!cols.some(c=>String(c||'').trim()))continue;
-    rows.push({key:cols[keyIdx],name_en:cols[enIdx],name_am:amIdx===-1?'':cols[amIdx]});
+    rows.push({
+      key:keyIdx===-1?'':cols[keyIdx],
+      name_en:cols[enIdx],
+      name_am:amIdx===-1?'':cols[amIdx],
+    });
   }
   return rows;
 }
@@ -421,18 +467,68 @@ $('bulkFile').addEventListener('change',async e=>{
     renderBulkPreview(checked);
   }catch(err){
     bulkValidRows=[];
-    $('downloadBulkBtn').disabled=true;
+    $('saveBulkBtn').disabled=true;
     $('bulkPreview').innerHTML='<tr><td colspan="5" class="empty">Could not read that file.</td></tr>';
     $('bulkStatus').className='status err';
     $('bulkStatus').textContent=err&&err.message?err.message:'Could not read file';
   }
 });
 
-$('downloadBulkBtn').onclick=()=>{
+$('saveBulkBtn').onclick=async()=>{
   if(!bulkValidRows.length)return;
-  WG.downloadText('guests-import.csv',WG.toCsv([['key','name_en','name_am'],...bulkValidRows]));
+  $('saveBulkBtn').disabled=true;
+  $('bulkStatus').className='status';
+  $('bulkStatus').textContent=`Saving ${bulkValidRows.length} guests…`;
+  lastBulkInvites=[];
+  let via='sheet';
+  try{
+    for(const row of bulkValidRows){
+      const saved=await saveGuestToSheet(row);
+      if(saved.via!=='sheet')via='local';
+      rememberGuest(row.key,row.en,row.am);
+      lastBulkInvites.push({
+        key:row.key,en:row.en,am:row.am,
+        link:linkFor(row.key),
+        text:inviteText(row.key,row.en),
+      });
+    }
+    if(via!=='sheet'){
+      WG.downloadText('guests-to-import.csv',WG.toCsv([
+        ['key','name_en','name_am'],
+        ...bulkValidRows.map(r=>[r.key,r.en,r.am]),
+      ]));
+    }
+    const texts=lastBulkInvites.map(g=>g.text).join('\n\n');
+    $('bulkInviteTexts').value=texts;
+    $('bulkFlash').hidden=false;
+    $('copyBulkTextsBtn').hidden=false;
+    $('downloadLinksBtn').hidden=false;
+    $('bulkStatus').className='status ok';
+    $('bulkStatus').textContent=via==='sheet'
+      ?`Saved ${lastBulkInvites.length} guests. Copy texts or download the links file.`
+      :`Prepared ${lastBulkInvites.length} invites (texts copied). Also downloaded guests-to-import.csv — Guests → File → Import → Append.`;
+    try{await navigator.clipboard.writeText(texts);}catch{}
+  }catch{
+    $('bulkStatus').className='status err';
+    $('bulkStatus').textContent='Could not save all guests. Check connection and try again.';
+  }
+  $('saveBulkBtn').disabled=!bulkValidRows.length;
+};
+
+$('copyBulkTextsBtn').onclick=async()=>{
+  const texts=$('bulkInviteTexts').value||lastBulkInvites.map(g=>g.text).join('\n\n');
+  try{await navigator.clipboard.writeText(texts);$('copyBulkTextsBtn').textContent='Copied ✓';}
+  catch{$('copyBulkTextsBtn').textContent='Copy failed';}
+  setTimeout(()=>{$('copyBulkTextsBtn').textContent='Copy all invite texts';},2000);
+};
+
+$('downloadLinksBtn').onclick=()=>{
+  if(!lastBulkInvites.length)return;
+  const rows=[['key','name_en','name_am','invite_link','invite_text'],
+    ...lastBulkInvites.map(g=>[g.key,g.en,g.am,g.link,g.text])];
+  WG.downloadText('invite-links.csv',WG.toCsv(rows));
   $('bulkStatus').className='status ok';
-  $('bulkStatus').textContent='Downloaded. Open the Guests tab → File → Import → Upload → Append to current sheet.';
+  $('bulkStatus').textContent='Downloaded invite-links.csv (open in Excel).';
 };
 
 if(isUnlocked())unlockAdmin();
