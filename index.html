@@ -131,7 +131,7 @@ p{margin:0}.lead{font-size:15.5px;color:var(--soft);line-height:1.95}
 .admit h3{margin:0 0 4px;font:700 22px/1.2 "Cormorant Garamond",serif;color:light-dark(var(--wine),#ecd08e)}
 .admit .admit-guest{margin:10px 0 4px;font-size:17px;font-weight:600;color:var(--ink)}
 .admit .admit-hint{font-size:14px;color:var(--mut);margin:0 0 12px}
-.admit canvas,.admit img{display:block;width:min(220px,70vw);height:auto;margin:0 auto 10px;background:#fff;border-radius:8px;padding:10px}
+.admit canvas,.admit img{display:block;width:min(220px,70vw);height:auto;aspect-ratio:1;margin:0 auto 10px;background:#fff;border-radius:8px;box-sizing:content-box;padding:10px}
 .admit code{display:block;font-size:12px;color:var(--mut);overflow-wrap:anywhere;margin-bottom:10px}
 .contact{margin-top:18px;padding-top:16px;border-top:1px dashed rgba(176,138,62,.45)}
 .contact p{margin-bottom:10px;font-size:14px}
@@ -363,7 +363,7 @@ p{margin:0}.lead{font-size:15.5px;color:var(--soft);line-height:1.95}
 
 <script src="guests.js"></script>
 <script src="guests-loader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
 <script>
 {
 /* ======= EDIT HERE ======= */
@@ -436,6 +436,21 @@ function admitDisplayName(){
   const typed=$('rsvpName').value.trim();
   return typed||(lang==='en'?'Guest':'እንግዳ');
 }
+function paintAdmitQrFallback(url){
+  const canvas=$('admitQr');
+  if(!canvas)return;
+  const img=new Image();
+  img.alt='Admission QR';
+  img.width=220;img.height=220;
+  img.decoding='async';
+  img.src='https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data='+encodeURIComponent(url);
+  img.onload=()=>{
+    const ctx=canvas.getContext('2d');
+    canvas.width=220;canvas.height=220;
+    ctx.fillStyle='#ffffff';ctx.fillRect(0,0,220,220);
+    ctx.drawImage(img,0,0,220,220);
+  };
+}
 async function renderAdmitCard(){
   const card=$('admitCard');
   if(!(rsvpState&&rsvpState.status==='Yes')){card.hidden=true;return;}
@@ -451,8 +466,10 @@ async function renderAdmitCard(){
   try{
     if(window.QRCode&&QRCode.toCanvas){
       await QRCode.toCanvas($('admitQr'),url,{width:220,margin:1,color:{dark:'#3b2c20',light:'#ffffff'}});
+      return;
     }
   }catch{}
+  paintAdmitQrFallback(url);
 }
 function rsvp(){
   if(!rsvpState){try{rsvpState=JSON.parse(localStorage.getItem(rsvpKey()));}catch{rsvpState=null;}}

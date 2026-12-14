@@ -146,7 +146,8 @@
       if (!Object.keys(guests).length) {
         return { guests: base, source: 'fallback', error: 'Published Guests CSV was empty' };
       }
-      return { guests, source: 'csv', error: null };
+      // CSV wins on key clashes; guests.js fallback fills any keys missing from the Sheet.
+      return { guests: { ...base, ...guests }, source: 'csv', error: null };
     } catch (err) {
       return {
         guests: base,

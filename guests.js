@@ -5,4 +5,5 @@
 window.WEDDING_GUESTS = {
   'yared-tarekegn': { am: 'ለክቡር አቶ ያሬድ ታረቀኝ', en: 'Dear Mr Yared Tarekegn' },
   'simon-tsegaye': { am: 'ለክቡር አቶ ስምዖን ፀጋዬ', en: 'Dear Mr Simon Tsegaye' },
+  'samuel-cruz': { am: 'ለክቡር አቶ ሳሙኤል ክሩዝ', en: 'Dear Mr Samuel Cruz' },
 };
