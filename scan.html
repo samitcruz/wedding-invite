@@ -137,6 +137,16 @@ function isUnlocked(){
   try{return sessionStorage.getItem(CONFIG.pinStorageKey)==='1';}catch{return false;}
 }
 
+function guestKeyFromUrl(){
+  return parseGuestKeyFromPayload(new URLSearchParams(location.search).get('g')||'');
+}
+
+function unlockAndMaybeShowUrlGuest(){
+  unlockUi();
+  const fromUrl=guestKeyFromUrl();
+  if(fromUrl)showGuest(fromUrl);
+}
+
 $('pinForm').addEventListener('submit',e=>{
   e.preventDefault();
   if($('pinInput').value.trim()!==CONFIG.pin){
@@ -146,10 +156,10 @@ $('pinForm').addEventListener('submit',e=>{
   }
   try{sessionStorage.setItem(CONFIG.pinStorageKey,'1');}catch{}
   $('pinStatus').textContent='';
-  unlockUi();
+  unlockAndMaybeShowUrlGuest();
 });
 
-if(isUnlocked())unlockUi();
+if(isUnlocked())unlockAndMaybeShowUrlGuest();
 
 async function loadGuests(){
   const loaded=await WG.loadGuests({csvUrl:CONFIG.guestsCsvUrl,fallback:window.WEDDING_GUESTS||{}});
@@ -364,8 +374,8 @@ addEventListener('pagehide',stopCamera);
 
 (async()=>{
   await loadGuests();
-  const fromUrl=new URLSearchParams(location.search).get('g')||'';
-  if(fromUrl&&isUnlocked())showGuest(parseGuestKeyFromPayload(fromUrl));
+  const fromUrl=guestKeyFromUrl();
+  if(fromUrl&&isUnlocked())showGuest(fromUrl);
   else if(fromUrl){
     $('pinStatus').className='status';
     $('pinStatus').textContent='Unlock to check in: '+fromUrl;
