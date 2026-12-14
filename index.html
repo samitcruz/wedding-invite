@@ -361,7 +361,6 @@ p{margin:0}.lead{font-size:15.5px;color:var(--soft);line-height:1.95}
   </section>
 </main>
 
-<script src="guests.js"></script>
 <script src="guests-loader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
 <script>
@@ -383,8 +382,8 @@ const CONFIG={
   // Publish the Guests tab (File → Share → Publish to web → CSV) and paste the URL here.
   guestsCsvUrl:'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ4-z1w9PdxF3x7SI5j6GCv3DmpdkiZTClZnZbmGg2izmvajyp3W_yur1lp9-0lOimoRsSR3N-IktsQ/pub?gid=2046021268&single=true&output=csv',
 };
-/* Guests: published Sheet CSV when set; otherwise guests.js fallback */
-let GUESTS=window.WEDDING_GUESTS||{};
+/* Guests: published Sheet CSV (CONFIG.guestsCsvUrl) */
+let GUESTS={};
 /* ========================= */
 const $=id=>document.getElementById(id), root=document.documentElement, q=location.search;
 let lang='am';
@@ -560,7 +559,7 @@ $('gate').addEventListener('click',open);
 $('gate').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});
 if(guestKey()==='guest-links')open();
 (async()=>{
-  const loaded=await WeddingGuests.loadGuests({csvUrl:CONFIG.guestsCsvUrl,fallback:window.WEDDING_GUESTS||{}});
+  const loaded=await WeddingGuests.loadGuests({csvUrl:CONFIG.guestsCsvUrl});
   GUESTS=loaded.guests;
   render();links();
 })();

@@ -8,7 +8,6 @@ A static, bilingual (Amharic / English) wedding invitation. RSVPs go to a Google
 |------|---------|
 | `index.html` | The invitation |
 | `admin.html` | Host page: responses, add guests, bulk import, copy links |
-| `guests.js` | Offline fallback guest list (used if CSV is not configured) |
 | `guests-loader.js` | Loads / parses the published Guests CSV |
 | `templates/guests-sample.csv` | Excel-friendly sample for bulk import |
 | `assets/couple.jpg` | Main portrait in the arch |
@@ -45,8 +44,6 @@ Open the printed URL (for example `http://localhost:3000`). Serve over HTTP (not
 5. Copy the CSV link into `CONFIG.guestsCsvUrl` in `index.html` **and** the same value in `admin.html` (`GUESTS_CSV_URL`).
 
 **Privacy:** the published CSV is readable by anyone with the URL. Put only greeting names there — no phones or private notes.
-
-Until the CSV URL is set (or if fetch fails), the site uses `guests.js`.
 
 ### Day-to-day on `/admin`
 

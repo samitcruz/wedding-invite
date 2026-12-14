@@ -1,5 +1,5 @@
-/* Shared guest list helpers for index.html and admin.html.
-   Prefer a published Guests Google Sheet CSV; fall back to guests.js. */
+/* Shared guest list helpers for index.html, admin.html, and scan.html.
+   Guests come from the published Guests Google Sheet CSV. */
 (function (global) {
   const KEY_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
   const SKIP_TITLES = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'dear', 'atse', 'ato']);
@@ -131,11 +131,10 @@
     URL.revokeObjectURL(url);
   }
 
-  async function loadGuests({ csvUrl, fallback } = {}) {
-    const base = fallback && typeof fallback === 'object' ? { ...fallback } : {};
+  async function loadGuests({ csvUrl } = {}) {
     const url = String(csvUrl || '').trim();
     if (!url) {
-      return { guests: base, source: 'fallback', error: null };
+      return { guests: {}, source: 'error', error: 'Guests CSV URL is not configured' };
     }
     try {
       const sep = url.includes('?') ? '&' : '?';
@@ -144,14 +143,13 @@
       const text = await res.text();
       const guests = parseGuestsCsv(text);
       if (!Object.keys(guests).length) {
-        return { guests: base, source: 'fallback', error: 'Published Guests CSV was empty' };
+        return { guests: {}, source: 'error', error: 'Published Guests CSV was empty' };
       }
-      // CSV wins on key clashes; guests.js fallback fills any keys missing from the Sheet.
-      return { guests: { ...base, ...guests }, source: 'csv', error: null };
+      return { guests, source: 'csv', error: null };
     } catch (err) {
       return {
-        guests: base,
-        source: 'fallback',
+        guests: {},
+        source: 'error',
         error: err && err.message ? err.message : 'Could not load Guests CSV',
       };
     }

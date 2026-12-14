@@ -156,7 +156,6 @@ td.actions{text-align:end;white-space:nowrap}
   </div>
 </main>
 
-<script src="guests.js"></script>
 <script src="guests-loader.js"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script>
@@ -250,7 +249,7 @@ async function loadArrivals(){
 async function refreshGuests(){
   $('sourceNote').textContent='Loading guest list…';
   $('refreshGuests').disabled=true;
-  const loaded=await WG.loadGuests({csvUrl:GUESTS_CSV_URL,fallback:window.WEDDING_GUESTS||{}});
+  const loaded=await WG.loadGuests({csvUrl:GUESTS_CSV_URL});
   GUESTS=loaded.guests;
   await loadArrivals();
   renderGuestTable();
@@ -260,12 +259,9 @@ async function refreshGuests(){
       ?`Loaded from Guests CSV · ${n} arrival(s) recorded.`
       :'Loaded from the published Guests Sheet CSV.';
     $('sourceNote').className='mut';
-  }else if(GUESTS_CSV_URL){
-    $('sourceNote').textContent=`Could not load Sheet CSV (${loaded.error||'unknown error'}). Showing fallback from guests.js.`;
-    $('sourceNote').className='status err';
   }else{
-    $('sourceNote').textContent='Using local guests.js fallback. Paste the published Guests CSV URL into GUESTS_CSV_URL in admin.html (and guestsCsvUrl in index.html) to sync with the Sheet.';
-    $('sourceNote').className='mut';
+    $('sourceNote').textContent=`Could not load Guests CSV (${loaded.error||'unknown error'}). Check the published Sheet link.`;
+    $('sourceNote').className='status err';
   }
   $('refreshGuests').disabled=false;
 }
