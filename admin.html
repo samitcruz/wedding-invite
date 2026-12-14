@@ -85,7 +85,6 @@ td.actions{text-align:end;white-space:nowrap}
       <a class="btn" id="sheetLink" target="_blank" rel="noopener" href="#">Open response sheet</a>
       <a class="btn alt" id="guestsSheetLink" target="_blank" rel="noopener" href="#">Open Guests tab</a>
       <a class="btn alt" id="arrivalsSheetLink" target="_blank" rel="noopener" href="#">Open Arrivals sheet</a>
-      <a class="btn alt" id="formLink" target="_blank" rel="noopener" href="#">Open Google Form</a>
       <a class="btn alt" id="scanLink" href="./scan">Open door scanner</a>
     </div>
     <ol>
@@ -171,7 +170,6 @@ const ARRIVALS_CSV_URL='';
 const SHEET_URL='https://docs.google.com/spreadsheets/d/1pwcrID5qWw7ddbv5e1mVM2z9_AreA6qhi2cu0u0exXE/edit';
 const GUESTS_TAB_URL=SHEET_URL+'#gid=2046021268';
 const ARRIVALS_SHEET_URL='https://docs.google.com/spreadsheets/d/1zNWMPmom6tITq0DDPYKe8oz4n1prB_lpSMtWvioOJOg/edit';
-const FORM_URL='https://forms.gle/BKginCs3QNCDagKE8';
 const INVITE_URL=new URL('./',location.href).href;
 const WG=window.WeddingGuests;
 const $=id=>document.getElementById(id);
@@ -204,7 +202,6 @@ $('pinForm').addEventListener('submit',e=>{
 $('sheetLink').href=SHEET_URL;
 $('guestsSheetLink').href=GUESTS_TAB_URL;
 $('arrivalsSheetLink').href=ARRIVALS_SHEET_URL;
-$('formLink').href=FORM_URL;
 $('scanLink').href=new URL('./scan',location.href).href;
 
 function linkFor(key){
