@@ -123,9 +123,12 @@ let stream=null;
 let detector=null;
 let useJsQr=false;
 let raf=0;
+let detectTimer=0;
 let lastScanAt=0;
 let detectCanvas=null;
 let detectCtx=null;
+let scaleCanvas=null;
+let scaleCtx=null;
 
 function unlockUi(){
   $('pinGate').hidden=true;
@@ -259,38 +262,70 @@ function onDecoded(raw){
   if(!raw)return;
   const now=Date.now();
   if(now-lastScanAt<=1800)return;
+  const key=parseGuestKeyFromPayload(raw);
+  if(!key)return;
   lastScanAt=now;
-  showGuest(parseGuestKeyFromPayload(raw));
+  try{if(navigator.vibrate)navigator.vibrate(40);}catch{}
+  showGuest(key);
+}
+
+function scheduleDetect(delay){
+  cancelAnimationFrame(raf);
+  clearTimeout(detectTimer);
+  detectTimer=setTimeout(()=>{raf=requestAnimationFrame(tickDetect);},delay);
 }
 
 async function tickDetect(){
   const video=$('scanVideo');
   if(!video.srcObject||video.readyState<2){
-    raf=requestAnimationFrame(tickDetect);
+    scheduleDetect(120);
     return;
   }
   try{
+    let found='';
     if(detector){
-      const codes=await detector.detect(video);
-      if(codes&&codes[0]&&codes[0].rawValue)onDecoded(codes[0].rawValue);
-    }else if(useJsQr&&window.jsQR){
-      const w=video.videoWidth,h=video.videoHeight;
-      if(w&&h){
+      try{
+        const codes=await detector.detect(video);
+        if(codes&&codes[0]&&codes[0].rawValue)found=codes[0].rawValue;
+      }catch{}
+    }
+    if(!found&&useJsQr&&window.jsQR){
+      const vw=video.videoWidth,vh=video.videoHeight;
+      if(vw&&vh){
+        /* Downscale + center crop: full HD frames make jsQR too slow on phones. */
+        const maxSide=480;
+        const scale=Math.min(1,maxSide/Math.max(vw,vh));
+        const sw=Math.max(1,Math.floor(vw*scale));
+        const sh=Math.max(1,Math.floor(vh*scale));
+        const crop=0.62;
+        const cw=Math.max(1,Math.floor(sw*crop));
+        const ch=Math.max(1,Math.floor(sh*crop));
+        const sx=Math.floor((sw-cw)/2);
+        const sy=Math.floor((sh-ch)/2);
         if(!detectCanvas){
           detectCanvas=document.createElement('canvas');
           detectCtx=detectCanvas.getContext('2d',{willReadFrequently:true});
         }
-        if(detectCanvas.width!==w||detectCanvas.height!==h){
-          detectCanvas.width=w;detectCanvas.height=h;
+        if(detectCanvas.width!==cw||detectCanvas.height!==ch){
+          detectCanvas.width=cw;detectCanvas.height=ch;
         }
-        detectCtx.drawImage(video,0,0,w,h);
-        const img=detectCtx.getImageData(0,0,w,h);
-        const code=jsQR(img.data,img.width,img.height,{inversionAttempts:'dontInvert'});
-        if(code&&code.data)onDecoded(code.data);
+        if(!scaleCanvas){
+          scaleCanvas=document.createElement('canvas');
+          scaleCtx=scaleCanvas.getContext('2d',{willReadFrequently:true});
+        }
+        if(scaleCanvas.width!==sw||scaleCanvas.height!==sh){
+          scaleCanvas.width=sw;scaleCanvas.height=sh;
+        }
+        scaleCtx.drawImage(video,0,0,sw,sh);
+        detectCtx.drawImage(scaleCanvas,sx,sy,cw,ch,0,0,cw,ch);
+        const img=detectCtx.getImageData(0,0,cw,ch);
+        const code=jsQR(img.data,img.width,img.height,{inversionAttempts:'attemptBoth'});
+        if(code&&code.data)found=code.data;
       }
     }
+    if(found)onDecoded(found);
   }catch{}
-  raf=requestAnimationFrame(tickDetect);
+  scheduleDetect(140);
 }
 
 async function openCameraStream(){
@@ -315,12 +350,11 @@ async function startCamera(){
   $('scanStatus').textContent='Starting camera…';
   stopCamera(true);
   detector=null;
-  useJsQr=false;
+  useJsQr=!!window.jsQR;
   if('BarcodeDetector' in window){
     try{detector=new BarcodeDetector({formats:['qr_code']});}
     catch{detector=null;}
   }
-  if(!detector&&window.jsQR)useJsQr=true;
   if(!detector&&!useJsQr){
     $('scanStatus').className='status err';
     $('scanStatus').textContent='QR decoder unavailable. Type the guest key below.';
@@ -337,8 +371,7 @@ async function startCamera(){
     $('startCamBtn').hidden=true;
     $('stopCamBtn').hidden=false;
     $('scanStatus').textContent='Camera ready. Hold the QR inside the frame.';
-    cancelAnimationFrame(raf);
-    raf=requestAnimationFrame(tickDetect);
+    scheduleDetect(80);
   }catch(err){
     stopCamera(true);
     $('scanStatus').className='status err';
@@ -353,7 +386,8 @@ async function startCamera(){
 
 function stopCamera(silent){
   cancelAnimationFrame(raf);
-  raf=0;
+  clearTimeout(detectTimer);
+  raf=0;detectTimer=0;
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
   $('scanVideo').srcObject=null;
   $('videoWrap').hidden=true;
